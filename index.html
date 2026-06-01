@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<title>生字練習系統（中文 Excel）</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+body { font-family: "Microsoft JhengHei", sans-serif; background-color: #f6f9ff; text-align: center; margin:0; }
+h1 { color:#2b6cb0; }
+.navbar { display:flex; justify-content:center; background:#2b6cb0; }
+.tab { color:white; padding:14px 20px; cursor:pointer; }
+.tab.active { background:#1e4f8a; }
+.section { display:none; padding:20px; }
+.visible { display:block; }
+textarea, input[type=file] { width:90%; font-size:16px; padding:8px; border-radius:5px; margin:5px 0; }
+button { margin:6px; padding:10px 16px; font-size:16px; background-color:#2b6cb0; color:white; border:none; border-radius:5px; cursor:pointer; }
+button:hover { background-color:#1e4f8a; }
+.word-list { text-align:left; margin:10px auto; width:90%; }
+.word-item { display:flex; justify-content:space-between; border-bottom:1px solid #ddd; padding:6px; font-size:18px; }
+.word-container { display:flex; flex-wrap:wrap; justify-content:center; margin-top:20px; }
+.word-card { width:70px; height:70px; margin:8px; background-color:white; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:28px; box-shadow:0 0 5px #ccc; cursor:pointer; transition:0.2s; }
+.word-card:hover { transform: scale(1.05); }
+.difficult { background-color:#ffb6b6; }
+.corrected { background-color:#a9f5a9; }
+</style>
+</head>
+<body>
+<h1>📘 生字練習系統（中文 Excel）</h1>
+
+<div class="navbar">
+  <div class="tab active" onclick="showTab('manage')">📋 生字管理</div>
+  <div class="tab" onclick="showTab('practice')">🧠 練習模式</div>
+</div>
+
+<div id="manage" class="section visible">
+  <h2>🧾 生字管理</h2>
+  <textarea id="wordInput" placeholder="輸入生字，用逗號、空白或換行分隔"></textarea><br>
+  <button onclick="addWords()">新增生字</button>
+  <input type="file" id="fileInput" accept=".xlsx" onchange="importXLSX(event)">
+  <button onclick="exportXLSX()">匯出試算表（.xlsx）</button>
+  <button onclick="clearAll()">🗑️ 全部刪除</button>
+  <div class="word-list" id="wordList"></div>
+</div>
+
+<div id="practice" class="section">
+  <h2>🧠 練習模式</h2>
+  <p>點擊切換狀態：白 → 不會(紅) → 已訂正(綠) → 白</p>
+  <div>
+    <button onclick="setFilter('all')">全部</button>
+    <button onclick="setFilter('difficult')">只看不會</button>
+    <button onclick="setFilter('corrected')">只看已訂正</button>
+  </div>
+  <div class="word-container" id="wordContainer"></div>
+</div>
+
+<script>
+const STORAGE_KEY = "word_data_v5_chinese";
+let words = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+let filter = "all";
+
+const statusMap = { normal:"正常", difficult:"不會", corrected:"已訂正" };
+const statusReverseMap = { "正常":"normal", "不會":"difficult", "已訂正":"corrected" };
+
+function saveData() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(words));
+  renderWordList();
+  renderPractice();
+}
+
+function showTab(tabId) {
+  document.querySelectorAll(".tab").forEach(t=>t.classList.remove("active"));
+  document.querySelectorAll(".section").forEach(s=>s.classList.remove("visible"));
+  document.querySelector(`.tab[onclick="showTab('${tabId}')"]`).classList.add("active");
+  document.getElementById(tabId).classList.add("visible");
+}
+
+function addWords() {
+  const input = document.getElementById("wordInput").value.trim();
+  if(!input) return alert("請輸入生字！");
+  const newWords = input.split(/[\n,，\s]+/).map(w=>w.replace(/[^\u4e00-\u9fff]/g,"")).filter(w=>w.length>0);
+  if(newWords.length===0) return alert("請輸入中文生字！");
+  newWords.forEach(w=>{
+    if(!words.find(item=>item.word===w)){
+      words.push({word:w, status:"normal"});
+    }
+  });
+  document.getElementById("wordInput").value="";
+  saveData();
+}
+
+function deleteWord(word){
+  if(confirm(`確定刪除「${word}」嗎？`)){
+    words = words.filter(w=>w.word!==word);
+    saveData();
+  }
+}
+
+function clearAll(){
+  if(confirm("⚠️ 確定要刪除所有生字嗎？此動作無法復原！")){
+    words=[];
+    localStorage.removeItem(STORAGE_KEY);
+    renderWordList();
+    renderPractice();
+  }
+}
+
+function renderWordList(){
+  const div=document.getElementById("wordList");
+  if(words.length===0){ div.innerHTML="<p>目前沒有生字。</p>"; return; }
+  div.innerHTML = words.map(w=>`<div class="word-item"><span>${w.word}</span><span>${statusMap[w.status]}</span><button onclick="deleteWord('${w.word}')">刪除</button></div>`).join("");
+}
+
+function renderPractice(){
+  const container=document.getElementById("wordContainer");
+  container.innerHTML="";
+  let filtered = words;
+  if(filter==="difficult") filtered=words.filter(w=>w.status==="difficult");
+  if(filter==="corrected") filtered=words.filter(w=>w.status==="corrected");
+  if(filtered.length===0){ container.innerHTML="<p>沒有符合條件的生字。</p>"; return; }
+  filtered.forEach(item=>{
+    const div=document.createElement("div");
+    div.className="word-card";
+    div.textContent=item.word;
+    if(item.status==="difficult") div.classList.add("difficult");
+    if(item.status==="corrected") div.classList.add("corrected");
+    div.onclick=()=>toggleStatus(item.word);
+    container.appendChild(div);
+  });
+}
+
+function toggleStatus(word){
+  const item=words.find(w=>w.word===word);
+  if(!item) return;
+  if(item.status==="normal") item.status="difficult";
+  else if(item.status==="difficult") item.status="corrected";
+  else item.status="normal";
+  saveData();
+}
+
+function setFilter(f){ filter=f; renderPractice(); }
+
+// --- 匯出 XLSX ---
+function exportXLSX(){
+  if(words.length===0) return alert("目前沒有資料可匯出！");
+  const exportData = words.map(w=>({ 生字:w.word, "學習狀態":statusMap[w.status] }));
+  const ws=XLSX.utils.json_to_sheet(exportData);
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "生字表");
+  XLSX.writeFile(wb,"生字表.xlsx");
+}
+
+// --- 匯入 XLSX ---
+function importXLSX(event){
+  const file=event.target.files[0];
+  if(!file) return;
+  const reader=new FileReader();
+  reader.onload=e=>{
+    const data=new Uint8Array(e.target.result);
+    const workbook=XLSX.read(data,{type:"array"});
+    const sheet=workbook.Sheets[workbook.SheetNames[0]];
+    const imported=XLSX.utils.sheet_to_json(sheet);
+    imported.forEach(item=>{
+      const word = item["生字"];
+      const status = statusReverseMap[item["學習狀態"]] || "normal";
+      if(word && !words.find(w=>w.word===word)){
+        words.push({word, status});
+      }
+    });
+    saveData();
+    alert("✅ 匯入成功！");
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+// 初始化
+renderWordList();
+renderPractice();
+</script>
+</body>
+</html>
+
